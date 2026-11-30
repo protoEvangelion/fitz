@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { goalFor, plannedSets, targetWeight, todayKey } from "../state/formula";
+import { goalFor, plannedSets, shortDate, targetWeight, todayKey } from "../state/formula";
 import { exercise } from "../state/library";
 import { useStore } from "../state/store";
 import { sorenessEntry, type Day, type Slot } from "../state/types";
@@ -76,6 +76,17 @@ export function TodayView() {
 
   const next = state.days[(state.days.findIndex((d) => d.id === currentDay.id) + 1) % state.days.length];
 
+  // Logs are date-scoped. If today is empty, say what the last session was, so
+  // an empty screen never reads as lost data.
+  const lastSession = useMemo(() => {
+    const today = todayKey();
+    const earlier = state.logs.filter((l) => l.sets.length > 0 && l.date !== today);
+    if (!earlier.length) return null;
+    const date = earlier.map((l) => l.date).sort().pop() as string;
+    const sets = earlier.filter((l) => l.date === date).reduce((n, l) => n + l.sets.length, 0);
+    return { date, sets };
+  }, [state.logs]);
+
   return (
     <>
       <main className="page">
@@ -84,6 +95,11 @@ export function TodayView() {
           <p className="day-sub">
             {dateLine(todayKey())} · {stats.done} of {stats.total} sets done
           </p>
+          {stats.done === 0 && lastSession && (
+            <p className="day-note">
+              Last session {shortDate(lastSession.date)} · {lastSession.sets} sets, in Log
+            </p>
+          )}
 
         </section>
 

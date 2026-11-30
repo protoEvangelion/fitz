@@ -3,6 +3,7 @@ import { clock, targetSets, targetWeight, todayKey } from "../state/formula";
 import { useStore } from "../state/store";
 import { SORENESS, SORENESS_SET_DELTA } from "../state/types";
 import * as sound from "../lib/audio";
+import { readSnapshot } from "../lib/db";
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -18,7 +19,8 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export function SetupView() {
-  const { state, setFormula, setPref, resetAll, exportState, importState } = useStore();
+  const { state, setFormula, setPref, resetAll, exportState, importState, recovered, recoverSnapshot } =
+    useStore();
   const [msg, setMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -27,6 +29,16 @@ export function SetupView() {
   const nextWeight = targetWeight(example, 2, state.formula);
   const thirdWeight = targetWeight(example, 3, state.formula);
   const percent = state.formula.mode === "percent";
+
+  const snapshot = readSnapshot<{ logs?: Array<{ sets?: unknown[] }> }>();
+  const snapshotSets =
+    snapshot?.state?.logs?.reduce((n, l) => n + (l.sets?.length ?? 0), 0) ?? 0;
+  let lastExport = 0;
+  try {
+    lastExport = Number(localStorage.getItem("fitz:lastExport") ?? "0");
+  } catch {
+    lastExport = 0;
+  }
 
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone =
@@ -46,6 +58,11 @@ export function SetupView() {
     a.download = `fitz-${todayKey()}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    try {
+      localStorage.setItem("fitz:lastExport", String(Date.now()));
+    } catch {
+      /* ignore */
+    }
     flash("Backup saved to this phone.");
   };
 
@@ -348,6 +365,31 @@ export function SetupView() {
 
       <section className="block">
         <h2>Data</h2>
+        <p>
+          {lastExport
+            ? `Last export ${new Date(lastExport).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.`
+            : "No export yet. The daily snapshot below only survives while this browser keeps its site data."}
+        </p>
+
+        {state.logs.length === 0 && snapshotSets > 0 && snapshot && (
+          <div className="note">
+            <p style={{ margin: "0 0 10px", color: "var(--ink-2)" }}>
+              A snapshot from{" "}
+              {new Date(snapshot.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} holds{" "}
+              {snapshotSets} logged {snapshotSets === 1 ? "set" : "sets"}.
+            </p>
+            <button className="btn btn-block" onClick={recoverSnapshot}>
+              Restore that session
+            </button>
+          </div>
+        )}
+
+        {recovered && (
+          <p className="footnote" style={{ padding: "10px 0 0" }}>
+            This session was rebuilt from the daily snapshot.
+          </p>
+        )}
+
         <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
           <button className="btn btn-block" onClick={download}>
             Export backup (.json)

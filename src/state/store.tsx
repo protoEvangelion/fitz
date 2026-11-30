@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { loadState, saveState, wipeState } from "../lib/db";
+import { loadState, readSnapshot, saveSnapshot, saveState, wipeState } from "../lib/db";
 import { exercise, startingWeight, targetsForRole } from "./library";
 import { seedState } from "./seed";
 import { todayKey } from "./formula";
@@ -39,6 +39,9 @@ interface Store {
   setFormula: (patch: Partial<Formula>) => void;
   setPref: (patch: Partial<Pick<AppState, "restSec" | "sound" | "ticks" | "haptics" | "totalRungs">>) => void;
   resetAll: () => void;
+  /** True when the session was rebuilt from the daily snapshot. */
+  recovered: boolean;
+  recoverSnapshot: () => void;
   importState: (raw: string) => { ok: boolean; error?: string };
   exportState: () => string;
 }
@@ -108,28 +111,68 @@ function hydrate(raw: unknown): AppState {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => seedState());
   const [ready, setReady] = useState(false);
+  const [canPersist, setCanPersist] = useState(false);
+  const [recovered, setRecovered] = useState(false);
   const savedAt = useRef(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
     let alive = true;
-    loadState<AppState>().then((raw) => {
-      if (!alive) return;
-      setState(hydrate(raw));
-      setReady(true);
-    });
+    loadState<AppState>()
+      .then((res) => {
+        if (!alive) return;
+        if (res.value) {
+          setState(hydrate(res.value));
+          setCanPersist(true);
+        } else {
+          // Nothing readable. If a snapshot has a session in it, take it back
+          // rather than silently starting from zero.
+          const snap = readSnapshot<AppState>();
+          const usable = snap?.state && Array.isArray(snap.state.logs) && snap.state.logs.length > 0;
+          if (res.ok && usable) {
+            setState(hydrate(snap.state));
+            setRecovered(true);
+          } else {
+            setState(hydrate(null));
+          }
+          // If the store could not be read at all, do not write the seed over it.
+          setCanPersist(res.ok);
+        }
+        setReady(true);
+      })
+      .catch(() => setReady(true));
     return () => {
       alive = false;
     };
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !canPersist) return;
     const t = window.setTimeout(() => {
       savedAt.current = Date.now();
       void saveState(state);
     }, 180);
     return () => window.clearTimeout(t);
-  }, [state, ready]);
+  }, [state, ready, canPersist]);
+
+  // iOS can kill a suspended web app; write through the moment it goes away.
+  useEffect(() => {
+    const flush = () => {
+      if (!canPersist) return;
+      void saveState(stateRef.current);
+      saveSnapshot(stateRef.current, true);
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [canPersist]);
 
   const logFor = useCallback(
     (dayId: string, slotId: string, rung: number, date = todayKey()) =>
@@ -238,7 +281,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPref: (patch) => setState((p) => ({ ...p, ...patch })),
       resetAll: () => {
         void wipeState();
+        setRecovered(false);
         setState(seedState());
+      },
+      recovered,
+      recoverSnapshot: () => {
+        const snap = readSnapshot<AppState>();
+        if (!snap?.state) return;
+        setState(hydrate(snap.state));
+        setCanPersist(true);
+        setRecovered(true);
       },
       importState: (raw) => {
         try {

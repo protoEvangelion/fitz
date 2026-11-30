@@ -248,6 +248,15 @@ button {
   text-wrap: balance;
 }
 
+.day-note {
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+}
+
 .day-sub {
   margin: 10px 0 0;
   color: var(--muted);
@@ -1483,7 +1492,16 @@ button {
     font-size: clamp(36px, 5.6vw, 46px);
   }
 
-  .day-sub {
+  .day-note {
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+}
+
+.day-sub {
     font-size: 15px;
     max-width: 52ch;
   }
@@ -1769,7 +1787,16 @@ button {
     font-size: clamp(48px, 4vw, 60px);
   }
 
-  .day-sub {
+  .day-note {
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+}
+
+.day-sub {
     font-size: 16px;
   }
 
