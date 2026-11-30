@@ -6,6 +6,8 @@ Read this before touching UI. Each rule below is a bug we already paid for.
 
 - Installable PWA. Phone first, iPad second, desktop browser third.
 - No backend. State lives in IndexedDB (`fitz/state`) with a `localStorage` mirror.
+- Progress is keyed by **cycle, week, day, lift** - never by calendar date. A missed day or week
+  keeps its place. `migrateLogs` converts any older date-keyed logs on load.
 - Six days, six weeks. The UI says "week", matching the sheet; the code still calls it `rung`.
 
 ## Never reintroduce these
@@ -28,7 +30,9 @@ Read this before touching UI. Each rule below is a bug we already paid for.
 6. **Do not hardcode training numbers.** Weights are `base = MROUND(10RM x 0.85, 5)` then
    `MROUND(base x (1 + 0.02 x (week - 1)), 5)` applying the multiplier to the base, never to the
    previous week. RIR comes from `formula.goals` per week (3/3/2/2/2/1, failure through week 5).
-7. **Do not cap sets early.** Sets climb one per week to the ceiling (default 6). Soreness adjusts
+7. **Do not key progress by date.** The model is `${cycle}:${week}:${dayId}:${slotId}`. Dates are
+   display only; they must never decide what loads or what resets.
+8. **Do not cap sets early.** Sets climb one per week to the ceiling (default 6). Soreness adjusts
    on top and floors at 1.
 
 ## Before shipping

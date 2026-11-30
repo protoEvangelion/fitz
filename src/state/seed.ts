@@ -124,7 +124,8 @@ export function buildDays(): Day[] {
 export function seedState(): AppState {
   return {
     version: 1,
-    schema: 3,
+    schema: 4,
+    cycle: 1,
     rung: 1,
     totalRungs: 6,
     dayId: "d1",

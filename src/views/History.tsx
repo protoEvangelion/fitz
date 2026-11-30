@@ -1,62 +1,102 @@
 import { useMemo } from "react";
 import { exercise } from "../state/library";
-import { shortDate } from "../state/formula";
 import { useStore } from "../state/store";
 import { EQUIP_SHORT, type SlotLog } from "../state/types";
 
-interface Group {
+interface DayGroup {
   dayId: string;
-  rung: number;
   logs: SlotLog[];
+  sets: number;
+  volume: number;
+  last: number;
+}
+
+interface WeekGroup {
+  week: number;
+  days: DayGroup[];
   sets: number;
   volume: number;
 }
 
+interface CycleGroup {
+  cycle: number;
+  weeks: WeekGroup[];
+  sets: number;
+  volume: number;
+}
+
+const stamp = (at: number) =>
+  new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+
 export function HistoryView() {
   const { state } = useStore();
 
-  const dates = useMemo(() => {
-    const byDate = new Map<string, SlotLog[]>();
+  const cycles = useMemo<CycleGroup[]>(() => {
+    const byCycle = new Map<number, Map<number, Map<string, SlotLog[]>>>();
     for (const log of state.logs) {
       if (!log.sets.length) continue;
-      const list = byDate.get(log.date) ?? [];
-      list.push(log);
-      byDate.set(log.date, list);
+      const weeks = byCycle.get(log.cycle) ?? new Map();
+      const days = weeks.get(log.week) ?? new Map();
+      days.set(log.dayId, [...(days.get(log.dayId) ?? []), log]);
+      weeks.set(log.week, days);
+      byCycle.set(log.cycle, weeks);
     }
-    const out: Array<{ date: string; groups: Group[]; sets: number; volume: number }> = [];
-    for (const [date, logs] of [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1))) {
-      const map = new Map<string, Group>();
-      for (const log of logs) {
-        const key = `${log.dayId}:${log.rung}`;
-        const g = map.get(key) ?? { dayId: log.dayId, rung: log.rung, logs: [], sets: 0, volume: 0 };
-        g.logs.push(log);
-        g.sets += log.sets.length;
-        g.volume += log.sets.reduce((n, s) => n + s.weight * s.reps, 0);
-        map.set(key, g);
-      }
-      out.push({
-        date,
-        groups: [...map.values()],
-        sets: logs.reduce((n, l) => n + l.sets.length, 0),
-        volume: logs.reduce((n, l) => n + l.sets.reduce((m, s) => m + s.weight * s.reps, 0), 0),
+
+    return [...byCycle.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([cycle, weeks]) => {
+        const weekGroups: WeekGroup[] = [...weeks.entries()]
+          .sort((a, b) => b[0] - a[0])
+          .map(([week, days]) => {
+            const dayGroups: DayGroup[] = [...days.entries()].map(([dayId, logs]) => ({
+              dayId,
+              logs: [...logs].sort((a, b) => a.slotId.localeCompare(b.slotId)),
+              sets: logs.reduce((n, l) => n + l.sets.length, 0),
+              volume: logs.reduce((n, l) => n + l.sets.reduce((m, s) => m + s.weight * s.reps, 0), 0),
+              last: logs.reduce((m, l) => Math.max(m, ...l.sets.map((s) => s.at)), 0),
+            }));
+            return {
+              week,
+              days: dayGroups,
+              sets: dayGroups.reduce((n, d) => n + d.sets, 0),
+              volume: dayGroups.reduce((n, d) => n + d.volume, 0),
+            };
+          });
+        return {
+          cycle,
+          weeks: weekGroups,
+          sets: weekGroups.reduce((n, w) => n + w.sets, 0),
+          volume: weekGroups.reduce((n, w) => n + w.volume, 0),
+        };
       });
-    }
-    return out;
   }, [state.logs]);
 
-  if (dates.length === 0) {
+  const totals = useMemo(
+    () => ({
+      cycle: cycles.length,
+      weeks: cycles.reduce((n, c) => n + c.weeks.length, 0),
+      sessions: cycles.reduce((n, c) => n + c.weeks.reduce((m, w) => m + w.days.length, 0), 0),
+      sets: cycles.reduce((n, c) => n + c.sets, 0),
+      volume: cycles.reduce((n, c) => n + c.volume, 0),
+    }),
+    [cycles],
+  );
+
+  if (totals.sets === 0) {
     return (
       <main className="page">
         <section className="lede">
           <h1 className="day-title">Nothing logged yet</h1>
-          <p className="day-sub">Sets you tick off on the Today screen land here, on this device only.</p>
+          <p className="day-sub">
+            Progress is kept per cycle, week and day. Skip a day and your place is still here.
+          </p>
         </section>
         <div className="empty">
           <div className="mark-line" />
-          <h2>Your first entry is one tap away</h2>
+          <h2>Your first set lands here</h2>
           <p>
-            Open any exercise, put in your reps, and tap log. The rating you pick is kept with the
-            set so you can see what felt heavy two weeks ago.
+            Log a set on Today. Each one is filed under the cycle, week and day you were on, not the
+            calendar, so a missed session never resets the program.
           </p>
         </div>
       </main>
@@ -67,66 +107,88 @@ export function HistoryView() {
     <main className="page">
       <section className="lede" style={{ paddingBottom: 10 }}>
         <h1 className="day-title">
-          {dates.length} training {dates.length === 1 ? "day" : "days"}
+          {totals.sets} {totals.sets === 1 ? "set" : "sets"} logged
         </h1>
         <p className="day-sub">
-          {dates.reduce((n, d) => n + d.sets, 0)} {dates.reduce((n, d) => n + d.sets, 0) === 1 ? "set" : "sets"} ·{" "}
-          {Math.round(dates.reduce((n, d) => n + d.volume, 0)).toLocaleString()} lb moved
+          {totals.sessions} {totals.sessions === 1 ? "session" : "sessions"} across {totals.weeks}{" "}
+          {totals.weeks === 1 ? "week" : "weeks"} ·{" "}
+          {Math.round(totals.volume).toLocaleString()} lb moved
         </p>
       </section>
 
-      {dates.map((d) => (
-        <section className="hist-day" key={d.date}>
+      {cycles.map((c) => (
+        <section key={c.cycle}>
           <div className="hist-head">
-            <span className="hist-date">{shortDate(d.date)}</span>
+            <span className="hist-date">Cycle {c.cycle}</span>
             <span className="hist-meta">
-              {d.sets} {d.sets === 1 ? "set" : "sets"} · {Math.round(d.volume).toLocaleString()} lb
+              {c.sets} sets · {Math.round(c.volume).toLocaleString()} lb
             </span>
           </div>
-          {d.groups.map((g) => {
-            const day = state.days.find((x) => x.id === g.dayId);
-            return (
-              <div key={`${g.dayId}-${g.rung}`} style={{ borderTop: "1px solid var(--rule-soft)" }}>
-                <div className="hist-head" style={{ paddingTop: 10, paddingBottom: 2 }}>
-                  <span className="micro" style={{ color: "var(--ink-2)" }}>
-                    Day {day?.n ?? "?"} · {day?.title ?? g.dayId}
-                  </span>
-                  <span className="hist-meta">week {g.rung}</span>
-                </div>
-                {g.logs.map((log) => {
-                  const slot = day?.slots.find((s) => s.id === log.slotId);
-                  const ex = slot ? exercise(slot.exerciseId) : null;
-                  const best = log.sets.reduce(
-                    (m, s) => (s.weight * s.reps > m.weight * m.reps ? s : m),
-                    log.sets[0],
-                  );
-                  return (
-                    <div className="hist-slot" key={log.id}>
-                      <div className="n">
-                        {ex?.name ?? "Lift"}
-                        {log.rating != null && (
-                          <span className="hist-rating">
-                            {log.rating > 0 ? `+${log.rating}` : log.rating}
-                          </span>
-                        )}
-                      </div>
-                      <div className="s">
-                        <span className={`badge eq-${ex?.equip ?? "barbell"}`} style={{ marginRight: 6 }}>
-                          {ex ? EQUIP_SHORT[ex.equip] : "--"}
-                        </span>
-                        {log.sets.length} x <b>{best.weight}</b> lb ·{" "}
-                        {log.sets.map((s) => s.reps).join(", ")} reps
-                      </div>
-                    </div>
-                  );
-                })}
+
+          {c.weeks.map((w) => (
+            <div key={w.week} style={{ borderTop: "1px solid var(--rule-soft)" }}>
+              <div className="hist-head" style={{ paddingTop: 10, paddingBottom: 2 }}>
+                <span className="micro" style={{ color: "var(--ink-2)" }}>
+                  Week {w.week}
+                </span>
+                <span className="hist-meta">
+                  {w.days.length} {w.days.length === 1 ? "day" : "days"}
+                </span>
               </div>
-            );
-          })}
+
+              {w.days.map((d) => {
+                const day = state.days.find((x) => x.id === d.dayId);
+                return (
+                  <div key={d.dayId}>
+                    <div className="hist-head" style={{ paddingTop: 8, paddingBottom: 0 }}>
+                      <span className="hist-meta" style={{ color: "var(--muted)" }}>
+                        Day {day?.n ?? "?"} · {day?.title ?? d.dayId}
+                      </span>
+                      <span className="hist-meta">
+                        {d.sets} {d.sets === 1 ? "set" : "sets"} · {stamp(d.last)}
+                      </span>
+                    </div>
+                    {d.logs.map((log) => {
+                      const slot = day?.slots.find((s) => s.id === log.slotId);
+                      const ex = slot ? exercise(slot.exerciseId) : null;
+                      const best = log.sets.reduce(
+                        (m, s) => (s.weight * s.reps > m.weight * m.reps ? s : m),
+                        log.sets[0],
+                      );
+                      return (
+                        <div className="hist-slot" key={log.id}>
+                          <div className="n">
+                            {ex?.name ?? "Lift"}
+                            {log.rating != null && (
+                              <span className="hist-rating">
+                                {log.rating > 0 ? `+${log.rating}` : log.rating}
+                              </span>
+                            )}
+                          </div>
+                          <div className="s">
+                            <span
+                              className={`badge eq-${ex?.equip ?? "barbell"}`}
+                              style={{ marginRight: 6 }}
+                            >
+                              {ex ? EQUIP_SHORT[ex.equip] : "--"}
+                            </span>
+                            {log.sets.length} x <b>{best.weight}</b> lb ·{" "}
+                            {log.sets.map((s) => s.reps).join(", ")} reps
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </section>
       ))}
+
       <p className="footnote">
-        Volume counts every logged set as weight x reps. Nothing here leaves the device.
+        Volume counts every logged set as weight x reps. Progress is keyed by cycle, week and day,
+        and nothing here leaves the device.
       </p>
     </main>
   );

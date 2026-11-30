@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { goalFor, plannedSets, shortDate, targetWeight, todayKey } from "../state/formula";
+import { goalFor, plannedSets, targetWeight, todayKey } from "../state/formula";
 import { exercise } from "../state/library";
 import { useStore } from "../state/store";
 import { sorenessEntry, type Day, type Slot } from "../state/types";
@@ -74,18 +74,15 @@ export function TodayView() {
     return { total, done };
   }, [currentDay, state.rung, state.formula, logFor]);
 
-  const next = state.days[(state.days.findIndex((d) => d.id === currentDay.id) + 1) % state.days.length];
-
-  // Logs are date-scoped. If today is empty, say what the last session was, so
-  // an empty screen never reads as lost data.
-  const lastSession = useMemo(() => {
-    const today = todayKey();
-    const earlier = state.logs.filter((l) => l.sets.length > 0 && l.date !== today);
-    if (!earlier.length) return null;
-    const date = earlier.map((l) => l.date).sort().pop() as string;
-    const sets = earlier.filter((l) => l.date === date).reduce((n, l) => n + l.sets.length, 0);
-    return { date, sets };
-  }, [state.logs]);
+  const dayIndex = state.days.findIndex((d) => d.id === currentDay.id);
+  const atLastDay = dayIndex === state.days.length - 1;
+  const atLastWeek = state.rung === state.totalRungs;
+  const cta =
+    atLastDay && atLastWeek
+      ? `Start cycle ${state.cycle + 1} · week 1, day 1`
+      : atLastDay
+        ? `Start week ${state.rung + 1} · day 1`
+        : `Next: day ${state.days[dayIndex + 1].n} · ${state.days[dayIndex + 1].title}`;
 
   return (
     <>
@@ -93,13 +90,8 @@ export function TodayView() {
         <section className="lede">
           <h1 className="day-title">{currentDay.title}</h1>
           <p className="day-sub">
-            {dateLine(todayKey())} · {stats.done} of {stats.total} sets done
+            Cycle {state.cycle} · {dateLine(todayKey())} · {stats.done} of {stats.total} sets done
           </p>
-          {stats.done === 0 && lastSession && (
-            <p className="day-note">
-              Last session {shortDate(lastSession.date)} · {lastSession.sets} sets, in Log
-            </p>
-          )}
 
         </section>
 
@@ -123,7 +115,7 @@ export function TodayView() {
 
         <div className="block" style={{ borderBottom: 0, paddingTop: 18 }}>
           <button className="btn btn-primary btn-block" onClick={nextDay}>
-            Next: day {next.n} · {next.title}
+            {cta}
           </button>
           <p style={{ marginTop: 10, textAlign: "center", fontSize: 12, color: "var(--muted)" }}>
             Week {state.rung} of {state.totalRungs} · built from your week 1 numbers
@@ -179,7 +171,7 @@ function ExerciseCard({
   const commit = () => {
     if (left === 0) return;
     const reps = Math.min(30, Math.max(1, rep));
-    logSet({ dayId: day.id, slotId: slot.id, rung, weight: w, reps });
+    logSet({ dayId: day.id, slotId: slot.id, week: rung, cycle: state.cycle, weight: w, reps });
     setRep(reps);
     sound.unlock();
     if (state.sound !== "off") sound.logSet();
@@ -284,7 +276,7 @@ function ExerciseCard({
             max={4}
             step={1}
             value={2 - soreness}
-            onChange={(e) => setSoreness(day.id, slot.id, rung, 2 - Number(e.target.value))}
+            onChange={(e) => setSoreness(day.id, slot.id, 2 - Number(e.target.value))}
             aria-label="Soreness"
             aria-valuetext={`${soreness}, ${entry.short}`}
           />

@@ -58,6 +58,13 @@ The sheet calls them **weeks**: one week is one pass through the same six days. 
 The check-in is stored per date, lift and week, so it resets to 1 on the next session and never
 rewrites past entries.
 
+## Progress keys
+
+Progress is filed under `cycle : week : day : lift`. Nothing is keyed by date, so skipping a day or
+a whole week does not move or clear anything - the board picks up exactly where it was left. A cycle
+is one pass through the six weeks; finishing the last day of week 6 rolls the next roll into
+`cycle + 1`, and Setup has a manual "Start cycle" too. The log keeps every cycle.
+
 ## Data
 
 Everything lives on the device:

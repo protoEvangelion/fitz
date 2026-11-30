@@ -69,14 +69,17 @@ export interface SetRec {
   at: number;
 }
 
+/**
+ * Progress is keyed by where you are in the program, not by the calendar:
+ * cycle, week, day, lift. Miss a day or a week and nothing moves.
+ */
 export interface SlotLog {
   id: string;
-  date: string;
+  cycle: number;
+  week: number;
   dayId: string;
   slotId: string;
-  rung: number;
   sets: SetRec[];
-  /** 0..4 into RATINGS. undefined = not rated. */
   rating?: number;
 }
 
@@ -103,6 +106,8 @@ export interface Formula {
 
 export interface AppState {
   version: 1;
+  /** One full pass through the six weeks. Starting a new cycle bumps this. */
+  cycle: number;
   /** Shape of the persisted state. Bumped when a stored value needs rewriting. */
   schema: number;
   rung: number;

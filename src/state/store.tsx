@@ -11,13 +11,13 @@ import {
 import { loadState, readSnapshot, saveSnapshot, saveState, wipeState } from "../lib/db";
 import { exercise, startingWeight, targetsForRole } from "./library";
 import { seedState } from "./seed";
-import { todayKey } from "./formula";
 import type { AppState, Formula, Slot, SlotLog } from "./types";
 
 interface SetInput {
   dayId: string;
   slotId: string;
-  rung: number;
+  week: number;
+  cycle: number;
   weight: number;
   reps: number;
 }
@@ -26,14 +26,15 @@ interface Store {
   state: AppState;
   ready: boolean;
   currentDay: AppState["days"][number];
-  logFor: (dayId: string, slotId: string, rung: number, date?: string) => SlotLog | undefined;
+  logFor: (dayId: string, slotId: string, week?: number, cycle?: number) => SlotLog | undefined;
   logSet: (input: SetInput) => void;
-  undoSet: (dayId: string, slotId: string, rung: number) => void;
-  clearSlot: (dayId: string, slotId: string, rung: number) => void;
-  setSoreness: (dayId: string, slotId: string, rung: number, value: number) => void;
+  undoSet: (dayId: string, slotId: string, week?: number, cycle?: number) => void;
+  clearSlot: (dayId: string, slotId: string, week?: number, cycle?: number) => void;
+  setSoreness: (dayId: string, slotId: string, value: number) => void;
   setRung: (rung: number) => void;
   setDay: (dayId: string) => void;
   nextDay: () => void;
+  startCycle: () => void;
   patchSlot: (dayId: string, slotId: string, patch: Partial<Slot>) => void;
   swapExercise: (dayId: string, slotId: string, exerciseId: string, rm10: number) => void;
   setFormula: (patch: Partial<Formula>) => void;
@@ -98,14 +99,43 @@ function hydrate(raw: unknown): AppState {
           storedSchema < 2 ? Math.max(slot.capSets ?? 6, 6) : (slot.capSets ?? 6),
       })),
     })),
-    logs: Array.isArray(s.logs)
-      ? s.logs.map((l) => ({
-          ...l,
-          // old logs stored an index into the chip list; 2 - index is the same scale
-          rating: l.rating == null ? undefined : l.rating >= 0 && l.rating <= 4 && ![-2, -1, 0, 1, 2].includes(l.rating) ? 2 - l.rating : l.rating,
-        }))
-      : [],
+    cycle: s.cycle ?? 1,
+    logs: migrateLogs(Array.isArray(s.logs) ? (s.logs as unknown as Array<Record<string, unknown>>) : []),
   };
+}
+
+/**
+ * Logs used to be keyed by calendar date. Move them onto cycle/week keys, which
+ * is why a missed day no longer resets anything. Duplicates for the same key
+ * collapse to the most recently touched one.
+ */
+function migrateLogs(raw: Array<Record<string, unknown>>): SlotLog[] {
+  const byKey = new Map<string, SlotLog>();
+  for (const entry of raw) {
+    const cycle = typeof entry.cycle === "number" ? entry.cycle : 1;
+    const week = typeof entry.week === "number" ? entry.week : typeof entry.rung === "number" ? entry.rung : 1;
+    const dayId = String(entry.dayId ?? "");
+    const slotId = String(entry.slotId ?? "");
+    const sets = Array.isArray(entry.sets) ? (entry.sets as SlotLog["sets"]) : [];
+    const ratingRaw = entry.rating;
+    const rating =
+      typeof ratingRaw === "number" && ![-2, -1, 0, 1, 2].includes(ratingRaw) && ratingRaw >= 0 && ratingRaw <= 4
+        ? 2 - ratingRaw
+        : (ratingRaw as number | undefined);
+    const log: SlotLog = {
+      id: `${cycle}:${week}:${dayId}:${slotId}`,
+      cycle,
+      week,
+      dayId,
+      slotId,
+      sets,
+      rating,
+    };
+    const existing = byKey.get(log.id);
+    const touched = (l: SlotLog) => l.sets.reduce((m, s) => Math.max(m, s.at), 0);
+    if (!existing || touched(log) >= touched(existing)) byKey.set(log.id, log);
+  }
+  return [...byKey.values()];
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -175,23 +205,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [canPersist]);
 
   const logFor = useCallback(
-    (dayId: string, slotId: string, rung: number, date = todayKey()) =>
+    (dayId: string, slotId: string, week = state.rung, cycle = state.cycle) =>
       state.logs.find(
-        (l) => l.date === date && l.dayId === dayId && l.slotId === slotId && l.rung === rung,
+        (l) => l.cycle === cycle && l.week === week && l.dayId === dayId && l.slotId === slotId,
       ),
-    [state.logs],
+    [state.logs, state.rung, state.cycle],
   );
 
   const upsert = useCallback(
-    (dayId: string, slotId: string, rung: number, fn: (log: SlotLog) => SlotLog) => {
-      const date = todayKey();
+    (dayId: string, slotId: string, week: number, cycle: number, fn: (log: SlotLog) => SlotLog) => {
       setState((prev) => {
-        const id = `${date}:${dayId}:${slotId}:r${rung}`;
-        const idx = prev.logs.findIndex(
-          (l) => l.date === date && l.dayId === dayId && l.slotId === slotId && l.rung === rung,
-        );
+        const id = `${cycle}:${week}:${dayId}:${slotId}`;
+        const idx = prev.logs.findIndex((l) => l.id === id);
         if (idx === -1) {
-          const log: SlotLog = { id, date, dayId, slotId, rung, sets: [] };
+          const log: SlotLog = { id, cycle, week, dayId, slotId, sets: [] };
           return { ...prev, logs: [...prev.logs, fn(log)] };
         }
         const logs = [...prev.logs];
@@ -209,32 +236,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ready,
       currentDay,
       logFor,
-      logSet: ({ dayId, slotId, rung, weight, reps }) => {
-        upsert(dayId, slotId, rung, (log) => ({
+      logSet: ({ dayId, slotId, week, cycle, weight, reps }) => {
+        upsert(dayId, slotId, week, cycle, (log) => ({
           ...log,
           rating: log.rating ?? 1,
           sets: [...log.sets, { weight, reps, at: Date.now() }],
         }));
       },
-      undoSet: (dayId, slotId, rung) => {
-        upsert(dayId, slotId, rung, (log) => ({ ...log, sets: log.sets.slice(0, -1) }));
+      undoSet: (dayId, slotId, week = state.rung, cycle = state.cycle) => {
+        upsert(dayId, slotId, week, cycle, (log) => ({ ...log, sets: log.sets.slice(0, -1) }));
       },
-      clearSlot: (dayId, slotId, rung) => {
+      clearSlot: (dayId, slotId, week = state.rung, cycle = state.cycle) => {
         setState((prev) => ({
           ...prev,
           logs: prev.logs.filter(
             (l) =>
-              !(
-                l.date === todayKey() &&
-                l.dayId === dayId &&
-                l.slotId === slotId &&
-                l.rung === rung
-              ),
+              !(l.cycle === cycle && l.week === week && l.dayId === dayId && l.slotId === slotId),
           ),
         }));
       },
-      setSoreness: (dayId, slotId, rung, value) => {
-        upsert(dayId, slotId, rung, (log) => ({ ...log, rating: value }));
+      setSoreness: (dayId, slotId, value) => {
+        upsert(dayId, slotId, state.rung, state.cycle, (log) => ({ ...log, rating: value }));
       },
       setRung: (rung) =>
         setState((p) => ({ ...p, rung: Math.min(Math.max(1, rung), p.totalRungs) })),
@@ -242,9 +264,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       nextDay: () =>
         setState((p) => {
           const idx = p.days.findIndex((d) => d.id === p.dayId);
-          const next = (idx + 1) % p.days.length;
-          return { ...p, dayId: p.days[next].id };
+          if (idx < p.days.length - 1) return { ...p, dayId: p.days[idx + 1].id };
+          // Roll into the next week; the last week rolls into a new cycle.
+          if (p.rung < p.totalRungs) return { ...p, rung: p.rung + 1, dayId: p.days[0].id };
+          return {
+            ...p,
+            cycle: p.cycle + 1,
+            rung: 1,
+            dayId: p.days[0].id,
+          };
         }),
+      startCycle: () =>
+        setState((p) => ({
+          ...p,
+          cycle: p.cycle + 1,
+          rung: 1,
+          dayId: p.days[0].id,
+        })),
       patchSlot: (dayId, slotId, patch) =>
         setState((p) => ({
           ...p,

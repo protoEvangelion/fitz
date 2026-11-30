@@ -19,8 +19,18 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export function SetupView() {
-  const { state, setFormula, setPref, resetAll, exportState, importState, recovered, recoverSnapshot } =
-    useStore();
+  const {
+    state,
+    currentDay,
+    setFormula,
+    setPref,
+    resetAll,
+    startCycle,
+    exportState,
+    importState,
+    recovered,
+    recoverSnapshot,
+  } = useStore();
   const [msg, setMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -314,10 +324,42 @@ export function SetupView() {
       </section>
 
       <section className="block">
+        <h2>Cycle</h2>
+        <p>
+          A cycle is one pass through all six weeks. Progress is filed under cycle, week and day, so
+          a missed day or a missed week keeps its place.
+        </p>
+        <div className="field">
+          <div className="row2">
+            <label>Now</label>
+            <span className="num" style={{ fontSize: 14, color: "var(--ink)" }}>
+              Cycle {state.cycle} · Week {state.rung} · Day {currentDay.n}
+            </span>
+          </div>
+        </div>
+        <button
+          className="btn btn-block"
+          style={{ marginTop: 12 }}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Start cycle ${state.cycle + 1} from week 1, day 1? The board clears, the log keeps cycle ${state.cycle}.`,
+              )
+            ) {
+              startCycle();
+              flash(`Cycle ${state.cycle + 1} started.`);
+            }
+          }}
+        >
+          Start cycle {state.cycle + 1}
+        </button>
+      </section>
+
+      <section className="block">
         <h2>The soreness check-in</h2>
         <p>
-          One slider per lift, default 1. It trims or adds sets on that lift today; the weight
-          ladder never changes.
+          One slider per lift, default 1. It trims or adds sets for this lift at the current week and
+          day; the weight ladder never changes.
         </p>
         <div style={{ marginTop: 10 }}>
           {SORENESS.map((s) => {
