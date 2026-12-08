@@ -569,8 +569,19 @@ button {
 .card-log {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
+}
+
+/* reps steppers: same chrome as the weight steppers, hugging the slider */
+.rep-step {
+  flex: 0 0 auto;
+}
+
+.rep-step:disabled {
+  opacity: 0.4;
+  border-color: var(--rule);
+  background: transparent;
 }
 
 .card-log.is-done {
@@ -596,7 +607,7 @@ button {
 .log-btn {
   flex: 0 0 auto;
   height: 38px;
-  padding: 0 18px;
+  padding: 0 16px;
   border-radius: 6px;
   background: var(--lime);
   color: var(--lime-ink);

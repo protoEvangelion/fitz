@@ -168,9 +168,12 @@ function ExerciseCard({
     setRep(last?.reps ?? slot.repGoal);
   }, [rung, slot.repGoal]);
 
+  // Slider and steppers share one clamp so they can never disagree.
+  const clampReps = (n: number) => Math.min(30, Math.max(1, n));
+
   const commit = () => {
     if (left === 0) return;
-    const reps = Math.min(30, Math.max(1, rep));
+    const reps = clampReps(rep);
     logSet({ dayId: day.id, slotId: slot.id, week: rung, cycle: state.cycle, weight: w, reps });
     setRep(reps);
     sound.unlock();
@@ -243,17 +246,38 @@ function ExerciseCard({
 
       {left > 0 ? (
         <div className="card-log">
+          <button
+            type="button"
+            className="step-xs rep-step"
+            onClick={() => setRep((v) => clampReps(v - 1))}
+            disabled={rep <= 1}
+            aria-label="Decrease reps"
+            aria-controls={`reps-${slot.id}`}
+          >
+            -
+          </button>
           <div className="rep-slider" style={{ ["--rep" as string]: `${((rep - 1) / 29) * 100}%` }}>
             <input
+              id={`reps-${slot.id}`}
               type="range"
               min={1}
               max={30}
               step={1}
               value={rep}
-              onChange={(e) => setRep(Number(e.target.value))}
+              onChange={(e) => setRep(clampReps(Number(e.target.value)))}
               aria-label="Reps for this set"
             />
           </div>
+          <button
+            type="button"
+            className="step-xs rep-step"
+            onClick={() => setRep((v) => clampReps(v + 1))}
+            disabled={rep >= 30}
+            aria-label="Increase reps"
+            aria-controls={`reps-${slot.id}`}
+          >
+            +
+          </button>
           <span className="num rep-value">{rep}</span>
           <span className="rep-unit">reps</span>
           <button className="log-btn" onClick={commit}>
