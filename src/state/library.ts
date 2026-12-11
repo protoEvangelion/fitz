@@ -13,6 +13,7 @@ export const LIBRARY: Exercise[] = [
   { id: "ft-chest-press", name: "Cable Chest Press", equip: "ft", pattern: "push", muscle: "chest" },
   { id: "ft-triceps-pushdown", name: "Cable Triceps Pushdown", equip: "ft", pattern: "arms", muscle: "triceps" },
   { id: "ft-overhead-ext", name: "Rope Overhead Extension", equip: "ft", pattern: "arms", muscle: "triceps" },
+  { id: "ft-tri-bar-ext", name: "Tri-Bar Overhead Extension", equip: "ft", pattern: "arms", muscle: "triceps" },
   { id: "ft-triceps-kickback", name: "Cable Triceps Kickback", equip: "ft", pattern: "arms", muscle: "triceps" },
   { id: "ft-cable-curl", name: "Cable Curl", equip: "ft", pattern: "arms", muscle: "biceps" },
   { id: "ft-cable-hammer", name: "Cable Hammer Curl", equip: "ft", pattern: "arms", muscle: "biceps" },
@@ -55,6 +56,7 @@ export const LIBRARY: Exercise[] = [
   { id: "barbell-curl", name: "Barbell Curl", equip: "barbell", pattern: "arms", muscle: "biceps" },
   { id: "barbell-reverse-curl", name: "Reverse EZ-Bar Curl", equip: "barbell", pattern: "arms", muscle: "biceps" },
   { id: "barbell-skullcrusher", name: "EZ-Bar Skullcrusher", equip: "barbell", pattern: "arms", muscle: "triceps" },
+  { id: "barbell-tri-bar-ext", name: "EZ-Bar Overhead Triceps Extension", equip: "barbell", pattern: "arms", muscle: "triceps" },
   { id: "barbell-shrug", name: "Barbell Shrug", equip: "barbell", pattern: "traps", muscle: "traps" },
 
   // Free weights, used sparingly
